@@ -1,4 +1,5 @@
-// Master plug-in logic
+
+// Master plug-in logic - PICASSO ONLY BUILD
 //
 // Copyright © 2022-2025 ChefKiss. Licensed under the Thou Shalt Not Profit License version 1.5.
 // See LICENSE for details.
@@ -34,6 +35,7 @@ NRed &NRed::singleton() { return instance; }
 void NRed::init() {
     SYSLOG("NRed", "|-----------------------------------------------------------------|");
     SYSLOG("NRed", "| Copyright 2022-2025 ChefKiss.                                   |");
+    SYSLOG("NRed", "| Picasso (Vega 8) Build                                          |");
     SYSLOG("NRed", "| If you've paid for this, you've been scammed. Ask for a refund! |");
     SYSLOG("NRed", "| Do not support tonymacx86. Support us, we truly care.           |");
     SYSLOG("NRed", "| Change the world for the better.                                |");
@@ -91,37 +93,21 @@ void NRed::hwLateInit() {
     this->devRevision = (this->readReg32(NBIO_BASE_2 + RCC_DEV0_EPF0_STRAP0) & RCC_DEV0_EPF0_STRAP0_ATI_REV_ID_MASK) >>
                         RCC_DEV0_EPF0_STRAP0_ATI_REV_ID_SHIFT;
 
-    if (this->attributes.isRenoir()) {
-        if (!this->attributes.isGreenSardine() && this->devRevision == 0 && this->pciRevision >= 0x80 &&
-            this->pciRevision <= 0x84) {
-            this->attributes.setRenoirE();
-        }
+    // Picasso specific: Set enum revision based on devRevision
+    if (this->devRevision == 1) {
+        this->enumRevision = 0x20;
     } else {
-        if (this->devRevision >= 0x8) {
-            this->attributes.setRaven2();
-            this->enumRevision = 0x79;
-        } else if (this->attributes.isPicasso()) {
-            this->enumRevision = 0x41;
-        } else if (this->devRevision == 1) {
-            this->enumRevision = 0x20;
-        } else {
-            this->enumRevision = 0x1;
-        }
+        this->enumRevision = 0x41;
     }
 
-    DBGLOG("NRed", "deviceID = 0x%X", this->deviceID);
+    DBGLOG("NRed", "deviceID = 0x%X (Picasso)", this->deviceID);
     DBGLOG("NRed", "pciRevision = 0x%X", this->pciRevision);
     DBGLOG("NRed", "fbOffset = 0x%llX", this->fbOffset);
     DBGLOG("NRed", "devRevision = 0x%X", this->devRevision);
-    DBGLOG("NRed", "isPicasso = %s", this->attributes.isPicasso() ? "yes" : "no");
-    DBGLOG("NRed", "isRaven2 = %s", this->attributes.isRaven2() ? "yes" : "no");
-    DBGLOG("NRed", "isRenoir = %s", this->attributes.isRenoir() ? "yes" : "no");
-    DBGLOG("NRed", "isGreenSardine = %s", this->attributes.isGreenSardine() ? "yes" : "no");
     DBGLOG("NRed", "enumRevision = 0x%X", this->enumRevision);
     DBGLOG("NRed", "If any of the above values look incorrect, please report this to the developers.");
 }
 
-// TODO: Remove!
 static void updatePropertiesForDevice(IOPCIDevice *device) {
     UInt8 builtIn[] = {0x00};
     device->setProperty("built-in", builtIn, arrsize(builtIn));
@@ -164,26 +150,13 @@ void NRed::processPatcher() {
     updatePropertiesForDevice(this->iGPU);
 
     this->deviceID = WIOKit::readPCIConfigValue(this->iGPU, WIOKit::kIOPCIConfigDeviceID);
-    switch (this->deviceID) {
-        case 0x15D8: {
-            this->attributes.setPicasso();
-        } break;
-        case 0x15DD: {
-        } break;
-        case 0x164C:
-        case 0x1636: {
-            this->attributes.setRenoir();
-            this->enumRevision = 0x91;
-        } break;
-        case 0x15E7:
-        case 0x1638: {
-            this->attributes.setRenoir();
-            this->attributes.setGreenSardine();
-            this->enumRevision = 0xA1;
-        } break;
-        default:
-            PANIC("NRed", "Unknown device ID: 0x%X", this->deviceID);
+    
+    // Only accept Picasso device ID
+    if (this->deviceID != 0x15D8) {
+        PANIC("NRed", "This build only supports Picasso (0x15D8), found: 0x%X", this->deviceID);
     }
+    
+    this->attributes.setPicasso();
     this->pciRevision = WIOKit::readPCIConfigValue(this->iGPU, WIOKit::kIOPCIConfigRevisionID);
 
     char name[128];
@@ -355,7 +328,7 @@ bool NRed::getVBIOSFromVRAM() {
         return false;
     }
     auto *fb = reinterpret_cast<const UInt8 *>(bar0->getVirtualAddress());
-    UInt32 size = 256 * 1024;    // ???
+    UInt32 size = 256 * 1024;
     if (!checkAtomBios(fb, size)) {
         DBGLOG("NRed", "VRAM VBIOS is not an ATOMBIOS");
         OSSafeReleaseNULL(bar0);
